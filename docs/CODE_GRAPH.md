@@ -88,6 +88,20 @@ gither analyze-python --root /path/to/repo/src
 gither analyze-python --root /path/to/repo/src --snapshot-file .gither/codegraph.snapshot.json
 ```
 
+Keep the snapshot current after each Git commit by installing the local hook:
+
+```bash
+gither install-codegraph-hook --repo .
+```
+
+The hook runs `gither codegraph-sync --repo .`, reuses unchanged file analyses,
+and reports failures without undoing the commit. Run the sync manually when
+needed:
+
+```bash
+gither codegraph-sync --repo . --json
+```
+
 Verified on `psf/requests` (19 files -> 320 definitions, 985 call-edges, 130
 imports, 36.5% intra-repo call resolution) and on gither itself. The same
 content-addressed record style means Phase-1 and Phase-2 records compose into
