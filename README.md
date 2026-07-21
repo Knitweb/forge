@@ -1,5 +1,9 @@
 # Gither
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+Gither is open-source software licensed under Apache-2.0.
+
 Gither is the ownership layer of the knowledge economy.
 
 Git stores code.
@@ -84,7 +88,8 @@ Gither already provides:
 - p2p repository manifests with content-addressed repo identity, refs, and state.
 - contributor enrichment scoring from merged pull-request evidence.
 
-This is still early.
+This is still early, but the repository is now open for independent
+implementation, review, and redistribution under Apache-2.0.
 It is not yet a full GitHub/GitLab replacement, but the codebase now points in that
 direction.
 
@@ -92,6 +97,12 @@ direction.
 
 ```bash
 python -m pip install -e .
+```
+
+Initialize Gither metadata in an existing Git repository:
+
+```bash
+gither init --repo .
 ```
 
 ## Code Forge Commands

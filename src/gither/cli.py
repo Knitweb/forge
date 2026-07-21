@@ -23,6 +23,7 @@ from .gossip import announce_inventory, announce_refs
 from .graph import graph_json
 from .identity import IdentityDoc, SignedIdentity, collect_signatures
 from .popularity import popular_repo_report
+from .init import initialize_repository
 from .licenses import license_protocol_json_text, license_protocol_markdown
 from .peer import PeerIdentity
 from .p2p import build_p2p_manifest, load_p2p_manifest, verify_p2p_manifest, write_p2p_manifest
@@ -65,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         "sigrefs": handle_sigrefs,
         "announce": handle_announce,
         "explain": handle_explain,
+        "init": handle_init,
     }
     return handlers[args.command](args)
 
@@ -133,6 +135,11 @@ def _add_review_commands(subparsers) -> None:
     review_pack.add_argument("--output", help="write packet to this path")
     review_pack.add_argument("--json", action="store_true")
     review_pack.add_argument("--strict", action="store_true", help="return non-zero when blocked")
+
+    init = subparsers.add_parser("init", help="initialize Gither metadata in a Git repository")
+    init.add_argument("--repo", default=".", help="repository path")
+    init.add_argument("--name", help="human-readable repository name")
+    init.add_argument("--json", action="store_true")
 
     license_protocol = subparsers.add_parser("license-protocol", help="print mirror license protocol")
     license_protocol.add_argument("--json", action="store_true")
@@ -380,6 +387,17 @@ def handle_review_pack(args: argparse.Namespace) -> int:
     else:
         print(output, end="")
     return 1 if args.strict and not pack.ok else 0
+
+
+def handle_init(args: argparse.Namespace) -> int:
+    """Create the minimal, reviewable Gither metadata directory."""
+    result = initialize_repository(Path(args.repo), name=args.name)
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(f"initialized Gither repository: {result['repo']}")
+        print(f"metadata: {result['config']}")
+    return 0
 
 
 def handle_benchmark_plan(_args: argparse.Namespace) -> int:

@@ -1,0 +1,8 @@
+{
+  "authority": "gither-local",
+  "created_at": "2026-07-21T08:00:13.394531+00:00",
+  "git_object_store": true,
+  "name": "gither",
+  "review_required_before_mirror": true,
+  "schema": "gither.repository.v1"
+}
