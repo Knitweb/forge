@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
+from shlex import quote as shlex_quote
 
 from .audit import audit_python
 from .benchmark import benchmark_plan
@@ -50,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
         "rosetta-import": handle_rosetta_import,
         "rosetta-query": handle_rosetta_query,
         "analyze-python": handle_analyze_python,
+        "codegraph-sync": handle_codegraph_sync,
+        "install-codegraph-hook": handle_install_codegraph_hook,
         "value-model": handle_value_model,
         "web3-fork-feature": handle_web3_fork_feature,
         "p2p-manifest": handle_p2p_manifest,
@@ -181,6 +185,25 @@ def _add_codegraph_commands(subparsers) -> None:
         help="JSON snapshot cache to read and refresh for incremental analysis",
     )
     analyze.add_argument("--json", action="store_true")
+
+    sync = subparsers.add_parser(
+        "codegraph-sync",
+        help="refresh the incremental code graph snapshot for a repository",
+    )
+    sync.add_argument("--repo", default=".", help="repository path")
+    sync.add_argument("--glob", default="**/*.py", help="file glob relative to the repository")
+    sync.add_argument(
+        "--snapshot-file",
+        default=".gither/codegraph.snapshot.json",
+        help="snapshot cache path relative to the repository",
+    )
+    sync.add_argument("--json", action="store_true")
+
+    hook = subparsers.add_parser(
+        "install-codegraph-hook",
+        help="install or update the repository post-commit codegraph hook",
+    )
+    hook.add_argument("--repo", default=".", help="repository path")
 
 
 def _add_peer_commands(subparsers) -> None:
@@ -477,6 +500,67 @@ def handle_analyze_python(args: argparse.Namespace) -> int:
     else:
         for key, value in stats.items():
             print(f"{key}: {value}")
+    return 0
+
+
+def handle_codegraph_sync(args: argparse.Namespace) -> int:
+    """Refresh the persisted incremental codegraph snapshot."""
+    repo = Path(args.repo).resolve()
+    snapshot_path = Path(args.snapshot_file)
+    if not snapshot_path.is_absolute():
+        snapshot_path = repo / snapshot_path
+    root = repo
+    try:
+        previous = load_repo_snapshot(snapshot_path) if snapshot_path.exists() else None
+        snapshot = build_repo_snapshot(str(root), glob=args.glob, previous=previous)
+        save_repo_snapshot(snapshot, snapshot_path)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"codegraph sync failed: {exc}", file=sys.stderr)
+        return 1
+    result = snapshot.stats()
+    result["root"] = str(root)
+    result["snapshot_file"] = str(snapshot_path)
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(
+            f"codegraph sync: {result['reanalyzed_files']} reanalyzed, "
+            f"{result['reused_files']} reused, {result['snapshot_files']} total"
+        )
+    return 0
+
+
+_HOOK_START = "# >>> gither codegraph hook >>>"
+_HOOK_END = "# <<< gither codegraph hook <<<"
+
+
+def handle_install_codegraph_hook(args: argparse.Namespace) -> int:
+    """Install a repeatable post-commit hook without replacing other hooks."""
+    repo = Path(args.repo).resolve()
+    git_dir = repo / ".git"
+    if not git_dir.is_dir():
+        print(f"not a Git working tree: {repo}", file=sys.stderr)
+        return 1
+    hook_path = git_dir / "hooks" / "post-commit"
+    hook_path.parent.mkdir(parents=True, exist_ok=True)
+    existing = hook_path.read_text() if hook_path.exists() else "#!/bin/sh\n"
+    start = existing.find(_HOOK_START)
+    end = existing.find(_HOOK_END)
+    if start >= 0 and end >= start:
+        end += len(_HOOK_END)
+        existing = existing[:start].rstrip() + "\n" + existing[end:].lstrip("\n")
+    command = shutil.which("gither") or f"{shlex_quote(sys.executable)} -m gither"
+    block = (
+        f"{_HOOK_START}\n"
+        "# Keep commit success independent from optional analysis dependencies.\n"
+        f"{command} codegraph-sync --repo \"$(git rev-parse --show-toplevel)\" || "
+        "echo 'gither: codegraph sync failed; commit was created' >&2\n"
+        f"{_HOOK_END}"
+    )
+    content = existing.rstrip() + "\n\n" + block + "\n"
+    hook_path.write_text(content)
+    hook_path.chmod(hook_path.stat().st_mode | 0o111)
+    print(f"installed codegraph post-commit hook: {hook_path}")
     return 0
 
 
