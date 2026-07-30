@@ -28,6 +28,8 @@ from .licenses import license_protocol_json_text, license_protocol_markdown
 from .peer import PeerIdentity
 from .p2p import build_p2p_manifest, load_p2p_manifest, verify_p2p_manifest, write_p2p_manifest
 from .review import build_review_pack, review_pack_markdown
+from .knowledge import index_python_repository, merge_indices, verify_index, write_index
+from .chemfield import verify_chemfield_release
 from .routing import route_change
 from .sigrefs import SignedRefs, sign_repo_refs
 from .value import value_model
@@ -67,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
         "announce": handle_announce,
         "explain": handle_explain,
         "init": handle_init,
+        "index": handle_index,
+        "verify-index": handle_verify_index,
+        "verify-chemfield-release": handle_verify_chemfield_release,
     }
     return handlers[args.command](args)
 
@@ -103,6 +108,24 @@ def _add_workspace_commands(subparsers) -> None:
     graph = subparsers.add_parser("graph", help="export repository relation graph")
     graph.add_argument("--workspace", default="examples/knitweb.workspace.json")
     graph.add_argument("--output", help="write graph JSON")
+
+    index = subparsers.add_parser("index", help="build a content-addressed Python CodeAtom graph")
+    index.add_argument("--repo", default=".", help="repository path")
+    index.add_argument("--name", help="repository identity")
+    index.add_argument("--license", dest="license_name", help="declared source license")
+    index.add_argument("--output", help="index directory (default .gither/index)")
+    index.add_argument("--extra-repo", action="append", default=[], dest="extra_repos",
+                        help="additional repository path to merge into the same index (repeatable)")
+    index.add_argument("--json", action="store_true")
+
+    verify = subparsers.add_parser("verify-index", help="verify CodeAtom identities, edge authority and root")
+    verify.add_argument("--index", default=".gither/index/code-graph.json")
+    verify.add_argument("--json", action="store_true")
+
+    chemfield = subparsers.add_parser("verify-chemfield-release", help="gate a Fabric/Pulse ChemField release")
+    chemfield.add_argument("--release", required=True, help="release directory containing manifest.json and fabric.jsonld")
+    chemfield.add_argument("--require-minimum", action="store_true", help="require the configured source-fact threshold")
+    chemfield.add_argument("--json", action="store_true")
 
     repo_snapshot = subparsers.add_parser("repo-snapshot", help="inspect Git state")
     repo_snapshot.add_argument("--repo", default=".", help="repository path")
@@ -319,6 +342,39 @@ def handle_graph(args: argparse.Namespace) -> int:
     else:
         print(output, end="")
     return 0
+
+
+def handle_index(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    index = index_python_repository(repo, repo_name=args.name, license_name=args.license_name)
+    for extra in args.extra_repos:
+        extra_index = index_python_repository(Path(extra).resolve(), license_name=args.license_name)
+        index = merge_indices(index, extra_index)
+    output = write_index(index, Path(args.output) if args.output else repo / ".gither" / "index")
+    summary = {"output": str(output), "root": index["root"], "atoms": len(index["atoms"]),
+               "edges": len(index["edges"]), "errors": verify_index(index)}
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        print(f"indexed {summary['atoms']} atoms / {summary['edges']} edges")
+        print(f"root: {summary['root']}")
+        print(f"wrote {output}")
+    return 1 if summary["errors"] else 0
+
+
+def handle_verify_index(args: argparse.Namespace) -> int:
+    index = json.loads(Path(args.index).read_text(encoding="utf-8"))
+    errors = verify_index(index)
+    result = {"ok": not errors, "root": index.get("root"), "errors": errors}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("index: ok" if not errors else "index: invalid\n" + "\n".join(errors)))
+    return 0 if not errors else 1
+
+
+def handle_verify_chemfield_release(args: argparse.Namespace) -> int:
+    errors = verify_chemfield_release(Path(args.release), require_minimum=args.require_minimum)
+    result = {"ok": not errors, "release": str(Path(args.release)), "errors": errors}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("ChemField release: ok" if not errors else "ChemField release: blocked\n" + "\n".join(errors)))
+    return 0 if not errors else 1
 
 
 def handle_repo_snapshot(args: argparse.Namespace) -> int:

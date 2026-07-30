@@ -87,6 +87,9 @@ Gither already provides:
 - p2p GitHub-duplicate positioning for Web3/serverless portability.
 - p2p repository manifests with content-addressed repo identity, refs, and state.
 - contributor enrichment scoring from merged pull-request evidence.
+- content-addressed CodeAtoms with raw and normalized-AST identities;
+- explicit hard, curated and learned code-graph edges;
+- reproducible index roots suitable for external ledger anchoring.
 
 This is still early, but the repository is now open for independent
 implementation, review, and redistribution under Apache-2.0.
@@ -216,6 +219,7 @@ Export a repo graph:
 gither graph --workspace examples/knitweb.workspace.json --output gither-graph.json
 ```
 
+<<<<<<< HEAD
 Export the workspace as p2p repository state:
 
 ```bash
@@ -229,6 +233,25 @@ Verify a received p2p repo manifest without trusting the transport:
 ```bash
 gither p2p-verify --manifest artifacts/p2p/knitweb-repos.json
 ```
+
+Build and verify the first code-intelligence view (Python's built-in AST parser;
+Tree-sitter/SCIP workers can publish the same language-neutral schema later):
+
+```bash
+gither index --repo . --license Apache-2.0
+gither verify-index --index .gither/index/code-graph.json
+```
+
+Gate a source-backed ChemField Fabric/Pulse release independently of its browser graph:
+
+```bash
+gither verify-chemfield-release --release /path/to/chemfield-release
+gither verify-chemfield-release --release /path/to/chemfield-release --require-minimum
+```
+
+The index stores CodeAtoms off-chain. Its root, proof receipts, reviews and usage
+receipts are the only objects intended for Pulse/hashgraph anchoring. A vector hit
+is candidate recall, never a verified graph fact.
 
 ## Authority Model
 
