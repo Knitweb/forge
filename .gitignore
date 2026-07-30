@@ -14,3 +14,6 @@ uv.lock
 
 # peer identity private key (never commit)
 .gither/identity/
+
+# Generated code graph objects; review configuration and change notes stay tracked.
+.gither/index/

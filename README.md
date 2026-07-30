@@ -219,7 +219,6 @@ Export a repo graph:
 gither graph --workspace examples/knitweb.workspace.json --output gither-graph.json
 ```
 
-<<<<<<< HEAD
 Export the workspace as p2p repository state:
 
 ```bash
