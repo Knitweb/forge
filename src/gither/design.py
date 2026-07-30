@@ -33,18 +33,37 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable
 
+from knitweb_knitfield import VERIFICATION_UNIFORM, register_job_class
+
 from .canonical import cid
 from .knowledge import Authority, GraphEdge
 
 __all__ = [
     "DESIGN_LAYERS",
+    "DESIGN_ATOM_JOB_CLASS",
     "DesignAtom",
     "make_design_atom",
     "refines_edge",
     "contains_edge",
     "verifies_edge",
     "verify_design_graph",
+    "ensure_registered",
 ]
+
+#: knitfield job class for DesignAtom proof-obligation verification — the fourth
+#: domain on the shared knitfield registry, alongside Pulse's synaptic-compile,
+#: Vank's pq-path-integral, and RTS's rts-pathfind. UNIFORM because
+#: verify_design_graph() is pure and deterministic (re-derives cid() per atom,
+#: checks structural edge invariants) — no non-deterministic component that
+#: would need a challenge-window settlement.
+DESIGN_ATOM_JOB_CLASS = "gither-design-atom"
+
+register_job_class(DESIGN_ATOM_JOB_CLASS, VERIFICATION_UNIFORM)
+
+
+def ensure_registered() -> None:
+    """Confirm the job class is registered (a no-op after import side effect)."""
+    register_job_class(DESIGN_ATOM_JOB_CLASS, VERIFICATION_UNIFORM)
 
 #: The recursive hierarchy's layer names, outermost first. A DesignAtom's
 #: ``layer`` must be one of these; "code_atom" is the leaf that hands off to

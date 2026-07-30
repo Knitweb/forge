@@ -1,8 +1,17 @@
 import re
 from pathlib import Path
 
+from knitweb_knitfield import VERIFICATION_UNIFORM, job_class
+
 from gither.chemfield import chemfield_design_atoms
-from gither.design import make_design_atom, refines_edge, verifies_edge, verify_design_graph
+from gither.design import (
+    DESIGN_ATOM_JOB_CLASS,
+    ensure_registered,
+    make_design_atom,
+    refines_edge,
+    verifies_edge,
+    verify_design_graph,
+)
 
 
 def test_design_atom_identity_is_stable_and_content_addressed():
@@ -80,3 +89,10 @@ def test_chemfield_evidence_literal_actually_appears_at_the_claimed_lines():
         assert schema_literal in lines[line_no - 1], f"{item} no longer matches {source_path}:{line_no}"
         checked += 1
     assert checked >= 1, "at least gither's own side of the evidence must be checkable"
+
+
+def test_design_atom_job_class_is_registered_on_the_shared_knitfield_registry():
+    """DesignAtom is the fourth domain on knitfield's shared registry, alongside
+    Pulse's synaptic-compile, Vank's pq-path-integral, and RTS's rts-pathfind."""
+    ensure_registered()  # idempotent; also exercises the import-time seam
+    assert job_class(DESIGN_ATOM_JOB_CLASS).verification == VERIFICATION_UNIFORM
