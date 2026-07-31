@@ -1,0 +1,20 @@
+[Unit]
+Description=Gither verified code-intelligence web console
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=gither
+Group=gither
+WorkingDirectory=/var/lib/gither
+EnvironmentFile=/etc/gither/gither.env
+ExecStart=/usr/local/bin/gither serve --host 127.0.0.1 --port 8936 --index ${GITHER_INDEX_PATH}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gither
+
+[Install]
+WantedBy=multi-user.target

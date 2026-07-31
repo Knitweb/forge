@@ -23,10 +23,18 @@ from .gossip import announce_inventory, announce_refs
 from .graph import graph_json
 from .identity import IdentityDoc, SignedIdentity, collect_signatures
 from .popularity import popular_repo_report
+from .init import initialize_repository
 from .licenses import license_protocol_json_text, license_protocol_markdown
 from .peer import PeerIdentity
 from .p2p import build_p2p_manifest, load_p2p_manifest, verify_p2p_manifest, write_p2p_manifest
 from .review import build_review_pack, review_pack_markdown
+from .knowledge import index_repository, merge_indices, verify_index, write_index
+from .retrieval import load_index, pattern_bundle, search
+from .runstate import checkpoint, load_state
+from .chemfield import verify_chemfield_release
+from .vank_release import verify_vank_market_release
+from .bt_ingest import import_bt_artifact, import_bt_message
+from .memory import BinaryCas, LocalCas
 from .routing import route_change
 from .sigrefs import SignedRefs, sign_repo_refs
 from .value import value_model
@@ -65,6 +73,17 @@ def main(argv: list[str] | None = None) -> int:
         "sigrefs": handle_sigrefs,
         "announce": handle_announce,
         "explain": handle_explain,
+        "init": handle_init,
+        "index": handle_index,
+        "verify-index": handle_verify_index,
+        "verify-chemfield-release": handle_verify_chemfield_release,
+        "verify-vank-market-release": handle_verify_vank_market_release,
+        "import-bt-message": handle_import_bt_message,
+        "import-bt-artifact": handle_import_bt_artifact,
+        "query": handle_query,
+        "serve": handle_serve,
+        "mcp": handle_mcp,
+        "run-status": handle_run_status,
     }
     return handlers[args.command](args)
 
@@ -102,6 +121,56 @@ def _add_workspace_commands(subparsers) -> None:
     graph.add_argument("--workspace", default="examples/knitweb.workspace.json")
     graph.add_argument("--output", help="write graph JSON")
 
+    index = subparsers.add_parser("index", help="build a content-addressed CodeAtom graph")
+    index.add_argument("--repo", default=".", help="repository path")
+    index.add_argument("--name", help="repository identity")
+    index.add_argument("--license", dest="license_name", help="declared source license")
+    index.add_argument("--output", help="index directory (default .gither/index)")
+    index.add_argument("--extra-repo", action="append", default=[], dest="extra_repos",
+                        help="additional repository path to merge into the same index (repeatable)")
+    index.add_argument("--json", action="store_true")
+
+    verify = subparsers.add_parser("verify-index", help="verify CodeAtom identities, edge authority and root")
+    verify.add_argument("--index", default=".gither/index/code-graph.json")
+    verify.add_argument("--json", action="store_true")
+
+    query = subparsers.add_parser("query", help="search a verified local code index")
+    query.add_argument("query", help="symbol, API, error or pattern terms")
+    query.add_argument("--index", default=".gither/index/code-graph.json")
+    query.add_argument("--limit", type=int, default=10)
+    query.add_argument("--bundle", action="store_true", help="return one verifiable pattern bundle")
+
+    serve = subparsers.add_parser("serve", help="serve REST and server-rendered Gither console")
+    serve.add_argument("--index", default=".gither/index/code-graph.json")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", default=8936, type=int)
+
+    mcp = subparsers.add_parser("mcp", help="run Gither MCP code-intelligence tools")
+    mcp.add_argument("--index", default=".gither/index/code-graph.json")
+
+    subparsers.add_parser("run-status", help="show crash-resumable Gither run checkpoints")
+
+    chemfield = subparsers.add_parser("verify-chemfield-release", help="gate a Fabric/Pulse ChemField release")
+    chemfield.add_argument("--release", required=True, help="release directory containing manifest.json and fabric.jsonld")
+    chemfield.add_argument("--require-minimum", action="store_true", help="require the configured source-fact threshold")
+    chemfield.add_argument("--json", action="store_true")
+
+    vank = subparsers.add_parser("verify-vank-market-release", help="gate a Vank Base ERC-20 market release")
+    vank.add_argument("--release", required=True, help="Vank market release JSON document")
+    vank.add_argument("--require-enabled", action="store_true", help="require explicit production enablement")
+    vank.add_argument("--json", action="store_true")
+
+    bt_message = subparsers.add_parser("import-bt-message", help="verify and retain one BT signed-message export")
+    bt_message.add_argument("--record", required=True, help="BT SignedMessage JSON export")
+    bt_message.add_argument("--cas", default=".gither/bt-memory", help="Gither local memory CAS directory")
+    bt_message.add_argument("--json", action="store_true")
+
+    bt_artifact = subparsers.add_parser("import-bt-artifact", help="verify and retain one BT artifact manifest plus payload")
+    bt_artifact.add_argument("--manifest", required=True, help="BT ArtifactManifest JSON")
+    bt_artifact.add_argument("--payload", required=True, help="immutable artifact payload bytes")
+    bt_artifact.add_argument("--cas", default=".gither/bt-memory", help="Gither local memory CAS directory")
+    bt_artifact.add_argument("--json", action="store_true")
+
     repo_snapshot = subparsers.add_parser("repo-snapshot", help="inspect Git state")
     repo_snapshot.add_argument("--repo", default=".", help="repository path")
     repo_snapshot.add_argument("--json", action="store_true")
@@ -133,6 +202,11 @@ def _add_review_commands(subparsers) -> None:
     review_pack.add_argument("--output", help="write packet to this path")
     review_pack.add_argument("--json", action="store_true")
     review_pack.add_argument("--strict", action="store_true", help="return non-zero when blocked")
+
+    init = subparsers.add_parser("init", help="initialize Gither metadata in a Git repository")
+    init.add_argument("--repo", default=".", help="repository path")
+    init.add_argument("--name", help="human-readable repository name")
+    init.add_argument("--json", action="store_true")
 
     license_protocol = subparsers.add_parser("license-protocol", help="print mirror license protocol")
     license_protocol.add_argument("--json", action="store_true")
@@ -314,6 +388,98 @@ def handle_graph(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_index(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).resolve()
+    index = index_repository(repo, repo_name=args.name, license_name=args.license_name)
+    for extra in args.extra_repos:
+        extra_index = index_repository(Path(extra).resolve(), license_name=args.license_name)
+        index = merge_indices(index, extra_index)
+    output = write_index(index, Path(args.output) if args.output else repo / ".gither" / "index")
+    summary = {"output": str(output), "root": index["root"], "atoms": len(index["atoms"]),
+               "edges": len(index["edges"]), "errors": verify_index(index)}
+    checkpoint("index", summary)
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        print(f"indexed {summary['atoms']} atoms / {summary['edges']} edges")
+        print(f"root: {summary['root']}")
+        print(f"wrote {output}")
+    return 1 if summary["errors"] else 0
+
+
+def handle_verify_index(args: argparse.Namespace) -> int:
+    index = json.loads(Path(args.index).read_text(encoding="utf-8"))
+    errors = verify_index(index)
+    result = {"ok": not errors, "root": index.get("root"), "errors": errors}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("index: ok" if not errors else "index: invalid\n" + "\n".join(errors)))
+    return 0 if not errors else 1
+
+
+def handle_verify_vank_market_release(args: argparse.Namespace) -> int:
+    errors = verify_vank_market_release(Path(args.release), require_enabled=args.require_enabled)
+    result = {"ok": not errors, "errors": errors, "release": args.release}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("Vank market release: ok" if not errors else "Vank market release: invalid\n" + "\n".join(errors)))
+    return 0 if not errors else 1
+
+
+def handle_import_bt_message(args: argparse.Namespace) -> int:
+    message = json.loads(Path(args.record).read_text(encoding="utf-8"))
+    result = import_bt_message(message, cas=LocalCas(Path(args.cas) / "records"))
+    output = {"ok": True, "record_cid": result.stored_cid, "kind": result.record.kind, "verified": True}
+    checkpoint("bt-import", output)
+    print(json.dumps(output, indent=2, sort_keys=True) if args.json else f"verified BT message → {result.stored_cid}")
+    return 0
+
+
+def handle_import_bt_artifact(args: argparse.Namespace) -> int:
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    root = Path(args.cas)
+    result = import_bt_artifact(manifest, Path(args.payload).read_bytes(), cas=LocalCas(root / "records"), payload_cas=BinaryCas(root / "payloads"))
+    output = {"ok": True, "record_cid": result.stored_cid, "payload_cid": result.payload_cid, "kind": result.record.kind, "verified": True}
+    checkpoint("bt-import", output)
+    print(json.dumps(output, indent=2, sort_keys=True) if args.json else f"verified BT artifact → {result.stored_cid}")
+    return 0
+
+
+def handle_query(args: argparse.Namespace) -> int:
+    index = load_index(Path(args.index))
+    results = search(index, args.query, limit=args.limit)
+    if args.bundle:
+        if not results:
+            print(json.dumps({"index_root": index["root"], "results": []}, indent=2, sort_keys=True))
+            return 1
+        result: object = pattern_bundle(index, results[0]["atom"]["atom_id"])
+    else:
+        result = {"index_root": index["root"], "results": results}
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if results else 1
+
+
+def handle_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+    from .web import create_app
+    uvicorn.run(create_app(Path(args.index)), host=args.host, port=args.port)
+    return 0
+
+
+def handle_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import create_mcp
+    create_mcp(Path(args.index)).run()
+    return 0
+
+
+def handle_run_status(_args: argparse.Namespace) -> int:
+    print(json.dumps(load_state(), indent=2, sort_keys=True))
+    return 0
+
+
+def handle_verify_chemfield_release(args: argparse.Namespace) -> int:
+    errors = verify_chemfield_release(Path(args.release), require_minimum=args.require_minimum)
+    result = {"ok": not errors, "release": str(Path(args.release)), "errors": errors}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("ChemField release: ok" if not errors else "ChemField release: blocked\n" + "\n".join(errors)))
+    return 0 if not errors else 1
+
+
 def handle_repo_snapshot(args: argparse.Namespace) -> int:
     """Print a repository state snapshot."""
     snapshot = snapshot_repo(Path(args.repo))
@@ -380,6 +546,17 @@ def handle_review_pack(args: argparse.Namespace) -> int:
     else:
         print(output, end="")
     return 1 if args.strict and not pack.ok else 0
+
+
+def handle_init(args: argparse.Namespace) -> int:
+    """Create the minimal, reviewable Gither metadata directory."""
+    result = initialize_repository(Path(args.repo), name=args.name)
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(f"initialized Gither repository: {result['repo']}")
+        print(f"metadata: {result['config']}")
+    return 0
 
 
 def handle_benchmark_plan(_args: argparse.Namespace) -> int:

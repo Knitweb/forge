@@ -1,0 +1,15 @@
+[Unit]
+Description=Gither deterministic code indexer
+After=network.target
+
+[Service]
+Type=oneshot
+User=gither
+Group=gither
+WorkingDirectory=/var/lib/gither/repos
+EnvironmentFile=/etc/gither/gither.env
+ExecStart=/usr/local/bin/gither index --repo ${GITHER_REPOSITORY_PATH} --output ${GITHER_INDEX_DIR}
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gither

@@ -1,5 +1,9 @@
 # Gither
 
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+Gither is open-source software licensed under Apache-2.0.
+
 Gither is the ownership layer of the knowledge economy.
 
 Git stores code.
@@ -83,8 +87,12 @@ Gither already provides:
 - p2p GitHub-duplicate positioning for Web3/serverless portability.
 - p2p repository manifests with content-addressed repo identity, refs, and state.
 - contributor enrichment scoring from merged pull-request evidence.
+- content-addressed CodeAtoms with raw and normalized-AST identities;
+- explicit hard, curated and learned code-graph edges;
+- reproducible index roots suitable for external ledger anchoring.
 
-This is still early.
+This is still early, but the repository is now open for independent
+implementation, review, and redistribution under Apache-2.0.
 It is not yet a full GitHub/GitLab replacement, but the codebase now points in that
 direction.
 
@@ -92,6 +100,12 @@ direction.
 
 ```bash
 python -m pip install -e .
+```
+
+Initialize Gither metadata in an existing Git repository:
+
+```bash
+gither init --repo .
 ```
 
 ## Code Forge Commands
@@ -218,6 +232,106 @@ Verify a received p2p repo manifest without trusting the transport:
 ```bash
 gither p2p-verify --manifest artifacts/p2p/knitweb-repos.json
 ```
+
+Build and verify the first code-intelligence view (Python's built-in AST parser;
+Tree-sitter/SCIP workers can publish the same language-neutral schema later):
+
+```bash
+gither index --repo . --license Apache-2.0
+gither verify-index --index .gither/index/code-graph.json
+gither query "content addressed code atom" --index .gither/index/code-graph.json --bundle
+gither serve --index .gither/index/code-graph.json
+gither run-status
+```
+
+Gate a source-backed ChemField Fabric/Pulse release independently of its browser graph:
+
+```bash
+gither verify-chemfield-release --release /path/to/chemfield-release
+gither verify-chemfield-release --release /path/to/chemfield-release --require-minimum
+```
+
+The index stores CodeAtoms off-chain. Its root, proof receipts, reviews and usage
+receipts are the only objects intended for Pulse/hashgraph anchoring. A vector hit
+is candidate recall, never a verified graph fact.
+
+The `serve` command exposes a server-rendered Explore/Operations console, REST
+search and bundle verification. `gither mcp` exposes the same verified retrieval
+contract to agent clients over MCP stdio.
+
+The console uses HTMX fragments over server-rendered Jinja templates; it does not
+require a React application or a browser-side source-of-truth.
+
+### Market and memory verification
+
+Gither can project verified artifacts into five distinct layers: local CAS,
+PostgreSQL metadata, Kùzu provenance graph, Qdrant candidate recall, and
+Pulse-bound signed receipts. Install the optional production adapters with
+`pip install 'knitweb-gither[memory]'`. Vectors remain recall candidates, never
+canonical facts.
+
+Vank's Base ERC-20 release document can be verified independently:
+
+```bash
+gither verify-vank-market-release --release market-release.json --require-enabled
+```
+
+The gate rejects a release without an active reviewed registry, matching root,
+escrow bytecode digest, audit reference, finality threshold and Gither root.
+
+### BT artifact intake
+
+BT is the nearby transport and Gither is the verification/memory boundary. A
+BT signed-message export is independently checked against its Ed25519 key and
+canonical BT JSON before it enters any Gither layer. An artifact import also
+checks the payload bytes against the manifest SHA-256 and byte length. Payload
+bytes live in a separate binary CAS; only integer-safe metadata becomes a
+canonical Gither record.
+
+```bash
+bt bluetooth-demo > /tmp/bt-message.json
+gither import-bt-message --record /tmp/bt-message.json --cas .gither/bt-memory
+
+gither import-bt-artifact \
+  --manifest artifact-manifest.json \
+  --payload artifact.bin \
+  --cas .gither/bt-memory
+```
+
+The resulting `bt.signed-message.v1` and `bt.artifact-manifest.v1` records are
+content-addressed local-CAS facts. They may be projected into PostgreSQL/Kùzu/
+Qdrant through the existing memory adapters, but only a Gither-signed receipt
+bound to the relevant index root is eligible for a Pulse anchor. This import
+does not create an order, custody balance, token transfer or market settlement.
+
+## Local demo
+
+The following is a complete local demo of the verified retrieval path. It indexes
+the repository, starts the server-rendered console, and exposes the same immutable
+bundle contract to agents over MCP.
+
+```bash
+gither index --repo . --license Apache-2.0
+gither serve --index .gither/index/code-graph.json --host 127.0.0.1 --port 8936
+```
+
+Open [http://127.0.0.1:8936](http://127.0.0.1:8936) in a browser. The **Explore**
+view uses HTMX to replace only the result fragment when searching. Select a result
+to open its pattern bundle, which shows the immutable index root and the atom/edge
+evidence used for that result. The **Operations** view shows the resumable run
+state and supported parser capabilities.
+
+The equivalent API calls are deliberately small and auditable:
+
+```bash
+curl 'http://127.0.0.1:8936/v1/search?q=receipt%20verification'
+curl 'http://127.0.0.1:8936/healthz'
+```
+
+For agent clients, start `gither mcp --index .gither/index/code-graph.json`.
+It provides `search_code`, `get_pattern_bundle`, and `verify_pattern_bundle` over
+MCP stdio. See [the operations guide](docs/OPERATIONS.md) for user services,
+checkpoint recovery, corpus manifests, and the review-receipt workflow.
 
 ## Authority Model
 

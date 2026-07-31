@@ -75,6 +75,20 @@ The graph exporter produces a JSON relation graph from shared repo keywords.
 This is not the final Knitweb graph.
 It is a bootstrap graph that can be loaded by Lens, Monitor, or the 3D Molgang graph.
 
+### Code Knowledge Layer
+
+`gither index` adds a content-addressed CodeAtom graph beneath the workspace graph.
+The Python implementation is intentionally deterministic: module/function/class
+atoms carry raw-source and normalized-AST hashes, imports and calls. Parser-derived
+edges are `hard`; reviewed claims are `curated`; vector/LLM/clone candidates are
+`learned` and cannot silently become facts. The index root is a Merkle-style
+canonical hash over atom and edge identities. Source and graphs remain off-chain;
+only roots, signed receipts and state transitions belong in Pulse/hashgraph.
+
+Lean is a proof-receipt authority, not the database: future `ProofObligation` and
+`ProofReceipt` assets bind an approved contract to a checked Lean artifact. A proof
+is accepted only after the checker receipt, never because an agent emitted Lean text.
+
 ### Benchmark Plan
 
 The benchmark plan defines how to compare Knitweb/Lens against LightRAG-style systems.
