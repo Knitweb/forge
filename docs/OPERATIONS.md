@@ -42,4 +42,22 @@ All three read the same validated index used by the REST and web console.
 `gither.economy.settle_testnet_usage` is intentionally ledger-neutral: it turns
 valid, undisputed signed usage receipts into a deterministic integer-credit
 statement. A Pulse feed publisher may anchor that statement after its index root
+
+## Five-layer market memory
+
+Gither's portable default is the local CAS. Production nodes can additionally
+enable PostgreSQL for metadata and policy filters, Kùzu for provenance graph
+traversals, and Qdrant for semantic candidate recall through the `memory` extra.
+Qdrant vectors are never canonical facts. Pulse anchoring accepts only valid
+signed receipts that bind the exact Gither index root.
+
+Vank Base market releases are checked without importing Vank:
+
+```bash
+gither verify-vank-market-release --release market-release.json --require-enabled
+```
+
+The gate checks registry root, active listings, escrow bytecode hash, audit
+reference, finality threshold and Gither root. It does not deploy contracts or
+turn on a market by itself.
 has been verified; it never handles custody or redeemable value.

@@ -262,6 +262,48 @@ contract to agent clients over MCP stdio.
 The console uses HTMX fragments over server-rendered Jinja templates; it does not
 require a React application or a browser-side source-of-truth.
 
+### Market and memory verification
+
+Gither can project verified artifacts into five distinct layers: local CAS,
+PostgreSQL metadata, Kùzu provenance graph, Qdrant candidate recall, and
+Pulse-bound signed receipts. Install the optional production adapters with
+`pip install 'knitweb-gither[memory]'`. Vectors remain recall candidates, never
+canonical facts.
+
+Vank's Base ERC-20 release document can be verified independently:
+
+```bash
+gither verify-vank-market-release --release market-release.json --require-enabled
+```
+
+The gate rejects a release without an active reviewed registry, matching root,
+escrow bytecode digest, audit reference, finality threshold and Gither root.
+
+### BT artifact intake
+
+BT is the nearby transport and Gither is the verification/memory boundary. A
+BT signed-message export is independently checked against its Ed25519 key and
+canonical BT JSON before it enters any Gither layer. An artifact import also
+checks the payload bytes against the manifest SHA-256 and byte length. Payload
+bytes live in a separate binary CAS; only integer-safe metadata becomes a
+canonical Gither record.
+
+```bash
+bt bluetooth-demo > /tmp/bt-message.json
+gither import-bt-message --record /tmp/bt-message.json --cas .gither/bt-memory
+
+gither import-bt-artifact \
+  --manifest artifact-manifest.json \
+  --payload artifact.bin \
+  --cas .gither/bt-memory
+```
+
+The resulting `bt.signed-message.v1` and `bt.artifact-manifest.v1` records are
+content-addressed local-CAS facts. They may be projected into PostgreSQL/Kùzu/
+Qdrant through the existing memory adapters, but only a Gither-signed receipt
+bound to the relevant index root is eligible for a Pulse anchor. This import
+does not create an order, custody balance, token transfer or market settlement.
+
 ## Local demo
 
 The following is a complete local demo of the verified retrieval path. It indexes

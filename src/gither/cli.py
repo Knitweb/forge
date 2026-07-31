@@ -32,6 +32,9 @@ from .knowledge import index_repository, merge_indices, verify_index, write_inde
 from .retrieval import load_index, pattern_bundle, search
 from .runstate import checkpoint, load_state
 from .chemfield import verify_chemfield_release
+from .vank_release import verify_vank_market_release
+from .bt_ingest import import_bt_artifact, import_bt_message
+from .memory import BinaryCas, LocalCas
 from .routing import route_change
 from .sigrefs import SignedRefs, sign_repo_refs
 from .value import value_model
@@ -74,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         "index": handle_index,
         "verify-index": handle_verify_index,
         "verify-chemfield-release": handle_verify_chemfield_release,
+        "verify-vank-market-release": handle_verify_vank_market_release,
+        "import-bt-message": handle_import_bt_message,
+        "import-bt-artifact": handle_import_bt_artifact,
         "query": handle_query,
         "serve": handle_serve,
         "mcp": handle_mcp,
@@ -148,6 +154,22 @@ def _add_workspace_commands(subparsers) -> None:
     chemfield.add_argument("--release", required=True, help="release directory containing manifest.json and fabric.jsonld")
     chemfield.add_argument("--require-minimum", action="store_true", help="require the configured source-fact threshold")
     chemfield.add_argument("--json", action="store_true")
+
+    vank = subparsers.add_parser("verify-vank-market-release", help="gate a Vank Base ERC-20 market release")
+    vank.add_argument("--release", required=True, help="Vank market release JSON document")
+    vank.add_argument("--require-enabled", action="store_true", help="require explicit production enablement")
+    vank.add_argument("--json", action="store_true")
+
+    bt_message = subparsers.add_parser("import-bt-message", help="verify and retain one BT signed-message export")
+    bt_message.add_argument("--record", required=True, help="BT SignedMessage JSON export")
+    bt_message.add_argument("--cas", default=".gither/bt-memory", help="Gither local memory CAS directory")
+    bt_message.add_argument("--json", action="store_true")
+
+    bt_artifact = subparsers.add_parser("import-bt-artifact", help="verify and retain one BT artifact manifest plus payload")
+    bt_artifact.add_argument("--manifest", required=True, help="BT ArtifactManifest JSON")
+    bt_artifact.add_argument("--payload", required=True, help="immutable artifact payload bytes")
+    bt_artifact.add_argument("--cas", default=".gither/bt-memory", help="Gither local memory CAS directory")
+    bt_artifact.add_argument("--json", action="store_true")
 
     repo_snapshot = subparsers.add_parser("repo-snapshot", help="inspect Git state")
     repo_snapshot.add_argument("--repo", default=".", help="repository path")
@@ -391,6 +413,32 @@ def handle_verify_index(args: argparse.Namespace) -> int:
     result = {"ok": not errors, "root": index.get("root"), "errors": errors}
     print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("index: ok" if not errors else "index: invalid\n" + "\n".join(errors)))
     return 0 if not errors else 1
+
+
+def handle_verify_vank_market_release(args: argparse.Namespace) -> int:
+    errors = verify_vank_market_release(Path(args.release), require_enabled=args.require_enabled)
+    result = {"ok": not errors, "errors": errors, "release": args.release}
+    print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("Vank market release: ok" if not errors else "Vank market release: invalid\n" + "\n".join(errors)))
+    return 0 if not errors else 1
+
+
+def handle_import_bt_message(args: argparse.Namespace) -> int:
+    message = json.loads(Path(args.record).read_text(encoding="utf-8"))
+    result = import_bt_message(message, cas=LocalCas(Path(args.cas) / "records"))
+    output = {"ok": True, "record_cid": result.stored_cid, "kind": result.record.kind, "verified": True}
+    checkpoint("bt-import", output)
+    print(json.dumps(output, indent=2, sort_keys=True) if args.json else f"verified BT message → {result.stored_cid}")
+    return 0
+
+
+def handle_import_bt_artifact(args: argparse.Namespace) -> int:
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    root = Path(args.cas)
+    result = import_bt_artifact(manifest, Path(args.payload).read_bytes(), cas=LocalCas(root / "records"), payload_cas=BinaryCas(root / "payloads"))
+    output = {"ok": True, "record_cid": result.stored_cid, "payload_cid": result.payload_cid, "kind": result.record.kind, "verified": True}
+    checkpoint("bt-import", output)
+    print(json.dumps(output, indent=2, sort_keys=True) if args.json else f"verified BT artifact → {result.stored_cid}")
+    return 0
 
 
 def handle_query(args: argparse.Namespace) -> int:
