@@ -28,7 +28,9 @@ from .licenses import license_protocol_json_text, license_protocol_markdown
 from .peer import PeerIdentity
 from .p2p import build_p2p_manifest, load_p2p_manifest, verify_p2p_manifest, write_p2p_manifest
 from .review import build_review_pack, review_pack_markdown
-from .knowledge import index_python_repository, merge_indices, verify_index, write_index
+from .knowledge import index_repository, merge_indices, verify_index, write_index
+from .retrieval import load_index, pattern_bundle, search
+from .runstate import checkpoint, load_state
 from .chemfield import verify_chemfield_release
 from .routing import route_change
 from .sigrefs import SignedRefs, sign_repo_refs
@@ -72,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         "index": handle_index,
         "verify-index": handle_verify_index,
         "verify-chemfield-release": handle_verify_chemfield_release,
+        "query": handle_query,
+        "serve": handle_serve,
+        "mcp": handle_mcp,
+        "run-status": handle_run_status,
     }
     return handlers[args.command](args)
 
@@ -109,7 +115,7 @@ def _add_workspace_commands(subparsers) -> None:
     graph.add_argument("--workspace", default="examples/knitweb.workspace.json")
     graph.add_argument("--output", help="write graph JSON")
 
-    index = subparsers.add_parser("index", help="build a content-addressed Python CodeAtom graph")
+    index = subparsers.add_parser("index", help="build a content-addressed CodeAtom graph")
     index.add_argument("--repo", default=".", help="repository path")
     index.add_argument("--name", help="repository identity")
     index.add_argument("--license", dest="license_name", help="declared source license")
@@ -121,6 +127,22 @@ def _add_workspace_commands(subparsers) -> None:
     verify = subparsers.add_parser("verify-index", help="verify CodeAtom identities, edge authority and root")
     verify.add_argument("--index", default=".gither/index/code-graph.json")
     verify.add_argument("--json", action="store_true")
+
+    query = subparsers.add_parser("query", help="search a verified local code index")
+    query.add_argument("query", help="symbol, API, error or pattern terms")
+    query.add_argument("--index", default=".gither/index/code-graph.json")
+    query.add_argument("--limit", type=int, default=10)
+    query.add_argument("--bundle", action="store_true", help="return one verifiable pattern bundle")
+
+    serve = subparsers.add_parser("serve", help="serve REST and server-rendered Gither console")
+    serve.add_argument("--index", default=".gither/index/code-graph.json")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", default=8936, type=int)
+
+    mcp = subparsers.add_parser("mcp", help="run Gither MCP code-intelligence tools")
+    mcp.add_argument("--index", default=".gither/index/code-graph.json")
+
+    subparsers.add_parser("run-status", help="show crash-resumable Gither run checkpoints")
 
     chemfield = subparsers.add_parser("verify-chemfield-release", help="gate a Fabric/Pulse ChemField release")
     chemfield.add_argument("--release", required=True, help="release directory containing manifest.json and fabric.jsonld")
@@ -346,13 +368,14 @@ def handle_graph(args: argparse.Namespace) -> int:
 
 def handle_index(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
-    index = index_python_repository(repo, repo_name=args.name, license_name=args.license_name)
+    index = index_repository(repo, repo_name=args.name, license_name=args.license_name)
     for extra in args.extra_repos:
-        extra_index = index_python_repository(Path(extra).resolve(), license_name=args.license_name)
+        extra_index = index_repository(Path(extra).resolve(), license_name=args.license_name)
         index = merge_indices(index, extra_index)
     output = write_index(index, Path(args.output) if args.output else repo / ".gither" / "index")
     summary = {"output": str(output), "root": index["root"], "atoms": len(index["atoms"]),
                "edges": len(index["edges"]), "errors": verify_index(index)}
+    checkpoint("index", summary)
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
     else:
@@ -368,6 +391,38 @@ def handle_verify_index(args: argparse.Namespace) -> int:
     result = {"ok": not errors, "root": index.get("root"), "errors": errors}
     print(json.dumps(result, indent=2, sort_keys=True) if args.json else ("index: ok" if not errors else "index: invalid\n" + "\n".join(errors)))
     return 0 if not errors else 1
+
+
+def handle_query(args: argparse.Namespace) -> int:
+    index = load_index(Path(args.index))
+    results = search(index, args.query, limit=args.limit)
+    if args.bundle:
+        if not results:
+            print(json.dumps({"index_root": index["root"], "results": []}, indent=2, sort_keys=True))
+            return 1
+        result: object = pattern_bundle(index, results[0]["atom"]["atom_id"])
+    else:
+        result = {"index_root": index["root"], "results": results}
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if results else 1
+
+
+def handle_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+    from .web import create_app
+    uvicorn.run(create_app(Path(args.index)), host=args.host, port=args.port)
+    return 0
+
+
+def handle_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import create_mcp
+    create_mcp(Path(args.index)).run()
+    return 0
+
+
+def handle_run_status(_args: argparse.Namespace) -> int:
+    print(json.dumps(load_state(), indent=2, sort_keys=True))
+    return 0
 
 
 def handle_verify_chemfield_release(args: argparse.Namespace) -> int:

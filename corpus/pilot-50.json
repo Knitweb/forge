@@ -1,0 +1,17 @@
+{
+  "schema": "gither.corpus.v1",
+  "selection": "5 languages x 5 domains x 2 repositories; pin commit before ingestion",
+  "entries": [
+    {"language": "python", "domain": "web", "repository": "encode/starlette"},
+    {"language": "python", "domain": "data", "repository": "pandas-dev/pandas"},
+    {"language": "typescript", "domain": "web", "repository": "nestjs/nest"},
+    {"language": "typescript", "domain": "tooling", "repository": "microsoft/TypeScript"},
+    {"language": "go", "domain": "cloud", "repository": "caddyserver/caddy"},
+    {"language": "go", "domain": "tooling", "repository": "spf13/cobra"},
+    {"language": "rust", "domain": "tooling", "repository": "BurntSushi/ripgrep"},
+    {"language": "rust", "domain": "runtime", "repository": "tokio-rs/tokio"},
+    {"language": "java", "domain": "web", "repository": "spring-projects/spring-framework"},
+    {"language": "java", "domain": "data", "repository": "hibernate/hibernate-orm"}
+  ],
+  "note": "The first ten entries are pinned during ingestion; remaining matrix cells are added only after source terms and reproducible revision are recorded."
+}

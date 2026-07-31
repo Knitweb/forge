@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from gither.knowledge import index_python_repository, merge_indices, verify_index, write_index
+from gither.knowledge import index_python_repository, index_repository, merge_indices, verify_index, write_index
 
 
 def test_python_index_is_content_addressed_and_verifiable(tmp_path: Path):
@@ -14,7 +14,8 @@ def test_python_index_is_content_addressed_and_verifiable(tmp_path: Path):
     assert verify_index(index) == []
     graph = write_index(index, tmp_path / "index")
     assert graph.exists()
-    assert len(list((tmp_path / "index" / "objects").glob("*.json"))) == 2
+    assert len(index["implementations"]) == 2
+    assert len(list((tmp_path / "index" / "objects").glob("*.json"))) == 4
 
 
 def test_merge_indices_combines_two_repo_graphs_without_id_collisions(tmp_path: Path):
@@ -46,3 +47,15 @@ def test_merge_indices_is_idempotent_for_overlapping_input(tmp_path: Path):
 
     assert merged_once["atoms"] == merged_twice["atoms"]
     assert merged_once["root"] == merged_twice["root"]
+
+
+def test_pilot_language_modules_are_admitted_without_fake_semantic_edges(tmp_path: Path):
+    repo = tmp_path / "polyglot"
+    repo.mkdir()
+    for suffix in ("ts", "go", "rs", "java"):
+        (repo / f"example.{suffix}").write_text("// source fixture\n", encoding="utf-8")
+    index = index_repository(repo, repo_name="polyglot")
+    languages = {atom["language"] for atom in index["atoms"]}
+    assert {"typescript", "go", "rust", "java"} <= languages
+    assert index["parser_capabilities"]["typescript"] is True
+    assert verify_index(index) == []

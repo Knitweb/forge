@@ -239,6 +239,9 @@ Tree-sitter/SCIP workers can publish the same language-neutral schema later):
 ```bash
 gither index --repo . --license Apache-2.0
 gither verify-index --index .gither/index/code-graph.json
+gither query "content addressed code atom" --index .gither/index/code-graph.json --bundle
+gither serve --index .gither/index/code-graph.json
+gither run-status
 ```
 
 Gate a source-backed ChemField Fabric/Pulse release independently of its browser graph:
@@ -251,6 +254,42 @@ gither verify-chemfield-release --release /path/to/chemfield-release --require-m
 The index stores CodeAtoms off-chain. Its root, proof receipts, reviews and usage
 receipts are the only objects intended for Pulse/hashgraph anchoring. A vector hit
 is candidate recall, never a verified graph fact.
+
+The `serve` command exposes a server-rendered Explore/Operations console, REST
+search and bundle verification. `gither mcp` exposes the same verified retrieval
+contract to agent clients over MCP stdio.
+
+The console uses HTMX fragments over server-rendered Jinja templates; it does not
+require a React application or a browser-side source-of-truth.
+
+## Local demo
+
+The following is a complete local demo of the verified retrieval path. It indexes
+the repository, starts the server-rendered console, and exposes the same immutable
+bundle contract to agents over MCP.
+
+```bash
+gither index --repo . --license Apache-2.0
+gither serve --index .gither/index/code-graph.json --host 127.0.0.1 --port 8936
+```
+
+Open [http://127.0.0.1:8936](http://127.0.0.1:8936) in a browser. The **Explore**
+view uses HTMX to replace only the result fragment when searching. Select a result
+to open its pattern bundle, which shows the immutable index root and the atom/edge
+evidence used for that result. The **Operations** view shows the resumable run
+state and supported parser capabilities.
+
+The equivalent API calls are deliberately small and auditable:
+
+```bash
+curl 'http://127.0.0.1:8936/v1/search?q=receipt%20verification'
+curl 'http://127.0.0.1:8936/healthz'
+```
+
+For agent clients, start `gither mcp --index .gither/index/code-graph.json`.
+It provides `search_code`, `get_pattern_bundle`, and `verify_pattern_bundle` over
+MCP stdio. See [the operations guide](docs/OPERATIONS.md) for user services,
+checkpoint recovery, corpus manifests, and the review-receipt workflow.
 
 ## Authority Model
 

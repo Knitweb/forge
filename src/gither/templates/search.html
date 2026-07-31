@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block title %}Explore · Gither{% endblock %}{% block body %}<h1>Explore</h1><form action="/search" hx-get="/partials/search" hx-target="#results" hx-push-url="true"><input name="q" value="{{ query }}" placeholder="symbol, API, error or pattern"><button>Search</button></form><div id="results">{% include "search-results.html" %}</div>{% endblock %}

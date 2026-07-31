@@ -16,6 +16,12 @@ from typing import Any, Iterable, Literal
 
 Authority = Literal["hard", "curated", "learned"]
 
+__all__ = [
+    "Authority", "CodeAtom", "ImplementationAtom", "GraphEdge", "ProofObligation",
+    "ProofReceipt", "canonical_hash", "index_python_repository", "index_repository", "merge_indices",
+    "verify_index", "write_index",
+]
+
 
 def canonical_hash(value: object) -> str:
     """Return a stable SHA-256 CID-like identity for JSON-compatible values."""
@@ -28,8 +34,37 @@ def _normalised_ast(source: str, filename: str) -> str:
 
 
 @dataclass(frozen=True)
+class ImplementationAtom:
+    """Repository-independent identity of one immutable source implementation.
+
+    An implementation deliberately has no repository, commit or path.  Those are
+    occurrence facts: the same code can therefore be recognised across projects
+    without erasing the licence and provenance of each source occurrence.
+    """
+
+    implementation_id: str
+    language: str
+    kind: str
+    raw_source_hash: str
+    normalized_ast_hash: str
+    symbol: str | None
+    signature: str | None
+    normalizer: str = "python-ast-v1"
+
+    def identity(self) -> dict[str, Any]:
+        value = asdict(self)
+        value.pop("implementation_id", None)
+        return value
+
+
+@dataclass(frozen=True)
 class CodeAtom:
-    """Smallest retrievable implementation unit with immutable identity."""
+    """One repository occurrence of an immutable implementation.
+
+    ``atom_id`` identifies the occurrence and is what reviews, licences and
+    usage receipts reference. ``implementation_id`` joins identical source across
+    repositories for clone and pattern families.
+    """
     atom_id: str
     raw_source_hash: str
     normalized_ast_hash: str
@@ -39,6 +74,8 @@ class CodeAtom:
     kind: str
     symbol: str | None
     signature: str | None
+    implementation_id: str = ""
+    normalizer: str = "python-ast-v1"
     imports: tuple[str, ...] = ()
     calls: tuple[str, ...] = ()
     tests: tuple[str, ...] = ()
@@ -57,9 +94,19 @@ class CodeAtom:
 
 
 def _make_atom(*, provenance: dict[str, Any], **values: Any) -> CodeAtom:
-    """Attach non-identity provenance after deriving the immutable CodeAtom id."""
-    draft = CodeAtom(atom_id="", provenance=provenance, **values)
-    return CodeAtom(atom_id=canonical_hash(draft.identity()), provenance=provenance, **values)
+    """Create a location-independent implementation and its source occurrence."""
+    implementation = ImplementationAtom(
+        implementation_id="", language=values["language"], kind=values["kind"],
+        raw_source_hash=values["raw_source_hash"], normalized_ast_hash=values["normalized_ast_hash"],
+        symbol=values["symbol"], signature=values["signature"],
+        normalizer=values.get("normalizer", "python-ast-v1"),
+    )
+    implementation_id = canonical_hash(implementation.identity())
+    draft = CodeAtom(atom_id="", implementation_id=implementation_id, provenance=provenance, **values)
+    return CodeAtom(
+        atom_id=canonical_hash(draft.identity()), implementation_id=implementation_id,
+        provenance=provenance, **values,
+    )
 
 
 @dataclass(frozen=True)
@@ -168,12 +215,72 @@ def index_python_repository(repo: Path, *, repo_name: str | None = None,
                 call_id = canonical_hash({"repo": repo_name, "symbol_reference": call})
                 edges.append(GraphEdge(atom.atom_id, call_id, "CALLS", "hard", ("python-ast",)))
     atom_payload = [asdict(atom) for atom in atoms]
+    implementations: dict[str, dict[str, Any]] = {}
+    for atom in atoms:
+        implementation = ImplementationAtom(
+            implementation_id=atom.implementation_id, language=atom.language, kind=atom.kind,
+            raw_source_hash=atom.raw_source_hash, normalized_ast_hash=atom.normalized_ast_hash,
+        symbol=atom.symbol, signature=atom.signature, normalizer=atom.normalizer,
+        )
+        implementations.setdefault(implementation.implementation_id, asdict(implementation))
     edge_payload = [{**asdict(edge), "edge_id": edge.identity()} for edge in edges]
     root = canonical_hash({"atoms": sorted(atom.atom_id for atom in atoms),
+                           "implementations": sorted(implementations),
                            "edges": sorted(edge["edge_id"] for edge in edge_payload)})
-    return {"schema": "gither.code-knowledge.v1", "repo": repo_name, "root": root,
-            "atoms": atom_payload, "edges": edge_payload,
+    return {"schema": "gither.code-knowledge.v2", "repo": repo_name, "root": root,
+            "atoms": atom_payload, "implementations": list(implementations.values()), "edges": edge_payload,
             "proof_obligations": [], "proof_receipts": []}
+
+
+_MODULE_SUFFIXES = {
+    ".ts": "typescript", ".tsx": "typescript", ".go": "go", ".rs": "rust", ".java": "java",
+}
+
+
+def index_repository(repo: Path, *, repo_name: str | None = None,
+                     license_name: str | None = None) -> dict[str, Any]:
+    """Index the pilot languages without overstating parser authority.
+
+    Python receives its native AST symbol/call extraction. Other pilot languages
+    are admitted as content-addressed module occurrences now, with a labelled
+    source normalizer and no semantic edges. A Tree-sitter worker may later add
+    definitions to the same occurrence schema; it must not rewrite identities.
+    """
+    index = index_python_repository(repo, repo_name=repo_name, license_name=license_name)
+    try:
+        from tree_sitter_language_pack import get_parser
+        parser_status = {language: bool(get_parser(language)) for language in ("python", "typescript", "go", "rust", "java")}
+    except (ImportError, ValueError):
+        parser_status = {language: False for language in ("python", "typescript", "go", "rust", "java")}
+    repo = repo.resolve()
+    name = repo_name or repo.name
+    atoms = list(index["atoms"])
+    implementations = {item["implementation_id"]: item for item in index["implementations"]}
+    for path in sorted(repo.rglob("*")):
+        language = _MODULE_SUFFIXES.get(path.suffix.lower()) if path.is_file() else None
+        if not language or ".git" in path.parts or ".gither" in path.parts:
+            continue
+        source = path.read_text(encoding="utf-8")
+        raw_hash = "sha256:" + hashlib.sha256(source.encode("utf-8")).hexdigest()
+        rel = path.relative_to(repo).as_posix()
+        atom = _make_atom(
+            provenance={"parser": "source-module-v1", "semantic_status": "pending-tree-sitter"},
+            raw_source_hash=raw_hash, normalized_ast_hash=raw_hash, repo=name, path=rel,
+            language=language, kind="module", symbol=None, signature=None, imports=(), calls=(),
+            license=license_name, normalizer=f"{language}-source-v1",
+        )
+        atoms.append(asdict(atom))
+        implementation = ImplementationAtom(
+            implementation_id=atom.implementation_id, language=atom.language, kind=atom.kind,
+            raw_source_hash=atom.raw_source_hash, normalized_ast_hash=atom.normalized_ast_hash,
+            symbol=None, signature=None, normalizer=atom.normalizer,
+        )
+        implementations.setdefault(atom.implementation_id, asdict(implementation))
+    root = canonical_hash({"atoms": sorted(item["atom_id"] for item in atoms),
+                           "implementations": sorted(implementations),
+                           "edges": sorted(edge["edge_id"] for edge in index["edges"])})
+    return {**index, "root": root, "atoms": atoms, "implementations": list(implementations.values()),
+            "parser_capabilities": parser_status}
 
 
 def merge_indices(*indices: dict[str, Any]) -> dict[str, Any]:
@@ -187,18 +294,22 @@ def merge_indices(*indices: dict[str, Any]) -> dict[str, Any]:
     if not indices:
         raise ValueError("merge_indices requires at least one index")
     atoms_by_id: dict[str, dict[str, Any]] = {}
+    implementations_by_id: dict[str, dict[str, Any]] = {}
     edges_by_id: dict[str, dict[str, Any]] = {}
     for index in indices:
         for atom in index.get("atoms", []):
             atoms_by_id.setdefault(atom["atom_id"], atom)
+        for implementation in index.get("implementations", []):
+            implementations_by_id.setdefault(implementation["implementation_id"], implementation)
         for edge in index.get("edges", []):
             edges_by_id.setdefault(edge["edge_id"], edge)
     atoms = list(atoms_by_id.values())
     edges = list(edges_by_id.values())
     root = canonical_hash({"atoms": sorted(atoms_by_id),
+                           "implementations": sorted(implementations_by_id),
                            "edges": sorted(edges_by_id)})
-    return {"schema": "gither.code-knowledge.v1", "repo": "merged", "root": root,
-            "atoms": atoms, "edges": edges,
+    return {"schema": "gither.code-knowledge.v2", "repo": "merged", "root": root,
+            "atoms": atoms, "implementations": list(implementations_by_id.values()), "edges": edges,
             "proof_obligations": [], "proof_receipts": []}
 
 
@@ -210,12 +321,20 @@ def verify_index(index: dict[str, Any]) -> list[str]:
         expected = canonical_hash({key: value for key, value in atom.items() if key not in {"atom_id", "provenance"}})
         if atom["atom_id"] != expected:
             errors.append(f"atom identity mismatch: {atom.get('path')}:{atom.get('symbol')}")
+    implementation_ids = {item["implementation_id"] for item in index.get("implementations", [])}
+    for implementation in index.get("implementations", []):
+        expected = canonical_hash({key: value for key, value in implementation.items() if key != "implementation_id"})
+        if implementation["implementation_id"] != expected:
+            errors.append(f"implementation identity mismatch: {implementation.get('symbol')}")
+    for atom in index.get("atoms", []):
+        if atom.get("implementation_id") not in implementation_ids:
+            errors.append(f"atom has unknown implementation: {atom.get('path')}:{atom.get('symbol')}")
     for edge in index.get("edges", []):
         if edge.get("authority") not in {"hard", "curated", "learned"}:
             errors.append(f"invalid edge authority: {edge.get('authority')}")
         if edge.get("source") not in atom_ids:
             errors.append(f"edge source is not an atom: {edge.get('source')}")
-    expected_root = canonical_hash({"atoms": sorted(atom_ids),
+    expected_root = canonical_hash({"atoms": sorted(atom_ids), "implementations": sorted(implementation_ids),
                                     "edges": sorted(edge["edge_id"] for edge in index.get("edges", []))})
     if index.get("root") != expected_root:
         errors.append("index root mismatch")
@@ -230,6 +349,9 @@ def write_index(index: dict[str, Any], destination: Path) -> Path:
     for atom in index["atoms"]:
         (objects / f"{atom['atom_id'].split(':', 1)[1]}.json").write_text(
             json.dumps(atom, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    for implementation in index.get("implementations", []):
+        (objects / f"implementation-{implementation['implementation_id'].split(':', 1)[1]}.json").write_text(
+            json.dumps(implementation, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     out = destination / "code-graph.json"
     out.write_text(json.dumps(index, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return out
